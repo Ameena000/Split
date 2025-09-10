@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<title>Split Money</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<style>
+body { font-family: Tahoma,sans-serif; background:#e8f4fa; text-align:center; margin:0; padding:20px;}
+h2,h3 { color:#333; margin:10px 0;}
+h3 { cursor:pointer; }
+input, select { margin:5px; padding:6px 8px; border-radius:6px; font-size:14px; width:90%; max-width:300px; box-sizing:border-box; border:1px solid #ccc; }
+button { background:#5dade2; color:white; border:none; cursor:pointer; padding:6px 10px; font-size:14px; border-radius:6px; margin:3px; transition:0.3s; }
+button:hover { background:#3498db; }
+.person-box { margin:10px auto; padding:10px; background:#f7f9fc; border-radius:12px; width:90%; max-width:360px; position:relative; box-shadow:0 4px 12px rgba(0,0,0,0.08); display:flex; flex-direction:column; align-items:flex-end;}
+.delete-btn { position:absolute; left:10px; top:10px; background:#e74c3c; color:white; border:none; border-radius:5px; cursor:pointer; padding:3px 6px; font-size:13px; }
+.result { display:flex; flex-direction:column; align-items:center; margin-top:20px; }
+.result-box { background:#ffffff; border-radius:12px; padding:12px; margin:10px 0; max-width:360px; width:90%; box-shadow:0 4px 12px rgba(0,0,0,0.08); text-align:right; }
+.result-box button { font-size:13px; padding:4px 6px; margin-top:5px; }
+.history-container { margin-top:20px; }
+.history { padding:15px; background:#ffffff; border-radius:12px; display:none; text-align:right; max-width:90%; box-shadow:0 4px 12px rgba(0,0,0,0.08); word-wrap: break-word;}
+.history-entry { border-top:1px solid #ccc; padding:8px; margin-top:5px; text-align:right; }
+.history-delete { background:#e74c3c;color:#fff;border:none;padding:3px 6px;margin-left:5px;border-radius:4px;cursor:pointer;}
+label { font-weight:bold; display:block; margin-top:10px; color:#2c3e50;}
+</style>
+</head>
+<body>
+<h2>💰 Split Money</h2>
+
+<label>إجمالي الفاتورة:</label>
+<input type="number" id="totalBill" placeholder="المبلغ">
+
+<select id="totalCurrency" onchange="syncPeopleCurrency()">
+  <option value="IQD">IQD – دينار عراقي</option>
+  <option value="USD">USD – دولار أمريكي</option>
+  <option value="EUR">EUR – يورو</option>
+  <option value="TRY">TRY – ليرة تركية</option>
+  <option value="AED">AED – درهم إماراتي</option>
+  <option value="SAR">SAR – ريال سعودي</option>
+  <option value="JOD">JOD – دينار أردني</option>
+</select><br>
+
+<label>سعر الصرف للفاتورة (اختياري):</label>
+<input type="number" id="customRate" placeholder="مثال: 1320 للدينار مقابل الدولار">
+
+<div id="people"></div>
+<button onclick="addPerson()">➕ أضف شخص</button><br><br>
+
+<label>تحويل النتائج لعملة أخرى (اختياري):</label>
+<select id="convertCurrency">
+  <option value="">لا تحويل</option>
+  <option value="IQD">IQD – دينار عراقي</option>
+  <option value="USD">USD – دولار أمريكي</option>
+  <option value="EUR">EUR – يورو</option>
+  <option value="TRY">TRY – ليرة تركية</option>
+  <option value="AED">AED – درهم إماراتي</option>
+  <option value="SAR">SAR – ريال سعودي</option>
+  <option value="JOD">JOD – دينار أردني</option>
+</select><br><br>
+
+<button onclick="calculate()">احسب</button>
+<button onclick="copyResults()">📋 نسخ النتائج</button>
+
+<div class="result" id="result"></div>
+
+<div class="history-container">
+<h3 onclick="toggleHistory()">🕒 سجل العمليات السابقة ▼</h3>
+<div class="history" id="history"></div>
+<button onclick="clearHistory()">مسح كل السجل</button>
+</div>
+
+<script>
+let rates={ IQD:1, USD:0.000757, EUR:0.000714, TRY:0.011, AED:0.00278, SAR:0.00284, JOD:0.000537 };
+
+async function updateRates(){
+  try{
+    let response=await fetch("https://api.exchangerate.host/latest?base=IQD&symbols=USD,EUR,TRY,AED,SAR,JOD");
+    let data=await response.json();
+    if(data && data.rates){
+      rates.IQD=1;
+      for(let cur in data.rates){ rates[cur]=1/data.rates[cur]; }
+    }
+  } catch(e){ console.log("فشل تحديث أسعار الصرف:", e); }
+}
+updateRates();
+setInterval(updateRates, 12*60*60*1000);
+
+let personCount=0;
+function addPerson(name="", amount="", currency="IQD"){
+  personCount++;
+  let container=document.getElementById("people");
+  let div=document.createElement("div");
+  div.className="person-box";
+  div.id="person"+personCount;
+  div.innerHTML=`
+    <button class="delete-btn" onclick="removePerson(${personCount})">❌</button>
+    <input type="text" placeholder="الاسم (اختياري)" id="name${personCount}" value="${name}">
+    <input type="number" placeholder="المبلغ" id="amount${personCount}" value="" onblur="formatInput(${personCount})">
+    <select id="currency${personCount}">
+      <option value="IQD">IQD</option>
+      <option value="USD">USD</option>
+      <option value="EUR">EUR</option>
+      <option value="TRY">TRY</option>
+      <option value="AED">AED</option>
+      <option value="SAR">SAR</option>
+      <option value="JOD">JOD</option>
+    </select>`;
+  div.querySelector(`#currency${personCount}`).value=currency;
+  container.appendChild(div);
+}
+
+function removePerson(id){ let elem=document.getElementById("person"+id); if(elem) elem.remove(); }
+
+function formatInput(id){
+  let amountInput=document.getElementById("amount"+id);
+  let currencySelect=document.getElementById("currency"+id);
+  let val=parseFloat(amountInput.value)||0;
+  let cur=currencySelect.value;
+  if(cur==="IQD"||cur==="JOD"||cur==="TRY") amountInput.value=val?Math.round(val):"";
+  else amountInput.value=val?val.toFixed(2):"";
+}
+
+function convert(amount, fromCurrency, toCurrency){
+  if(fromCurrency===toCurrency) return amount;
+  return (amount*rates[toCurrency])/rates[fromCurrency];
+}
+
+function formatCurrency(amount, currency){
+  if(currency==="IQD" || currency==="JOD" || currency==="TRY" ) return Math.round(amount);
+  else return parseFloat(amount).toFixed(2);
+}
+
+function syncPeopleCurrency(){
+  let totalCurrency=document.getElementById("totalCurrency").value;
+  for(let i=1;i<=personCount;i++){
+    let amountInput=document.getElementById("amount"+i);
+    let currencySelect=document.getElementById("currency"+i);
+    let amount=parseFloat(amountInput.value)||0;
+    amount = convert(amount,currencySelect.value,totalCurrency);
+    amountInput.value = amount ? formatCurrency(amount,totalCurrency) : "";
+    currencySelect.value=totalCurrency;
+  }
+}
+
+function calculate(){
+  let totalBill=parseFloat(document.getElementById("totalBill").value);
+  let totalCurrency=document.getElementById("totalCurrency").value;
+  let customRate=parseFloat(document.getElementById("customRate").value);
+  let convertTo=document.getElementById("convertCurrency").value;
+
+  if(isNaN(totalBill)){ alert("⚠️ أدخل إجمالي الفاتورة"); return; }
+  if(!isNaN(customRate) && totalCurrency!=='IQD'){ rates[totalCurrency]=1/customRate; }
+
+  syncPeopleCurrency();
+
+  let people=[];
+  for(let i=1;i<=personCount;i++){
+    let name=document.getElementById("name"+i).value||`شخص ${i}`;
+    let amount=parseFloat(document.getElementById("amount"+i).value)||0;
+    people.push({ name, amount });
+    document.getElementById("amount"+i).value=""; // تصفير الصناديق بعد الحساب
+  }
+
+  let perPersonAmount=totalBill/people.length;
+  let resultHTML="";
+  people.forEach(p=>{
+    let diff=p.amount-perPersonAmount;
+    let mainAmount=formatCurrency(diff,totalCurrency);
+    let text="";
+    if(diff>0) text=`✅ ${p.name} يستلم ${mainAmount} ${totalCurrency}`;
+    else if(diff<0) text=`⚠️ ${p.name} يدفع ${Math.abs(mainAmount)} ${totalCurrency}`;
+    else text=`👌 ${p.name} دفع حصته بالضبط`;
+
+    if(convertTo){
+      let converted=formatCurrency(convert(diff,totalCurrency,convertTo),convertTo);
+      text+=` | ${converted} ${convertTo}`;
+    }
+
+    resultHTML+=`<div class="result-box">${text}</div>`;
+  });
+
+  document.getElementById("result").innerHTML=resultHTML;
+  saveHistory({total:totalBill,totalCurrency,people,results:resultHTML,newDate:new Date().toLocaleString()});
+  renderHistory();
+}
+
+function copyResults(){ 
+  const text=document.getElementById("result").innerText; 
+  navigator.clipboard.writeText(text).then(()=>alert("✅ تم نسخ النتائج!")); 
+}
+
+function saveHistory(entry){
+  let history=JSON.parse(localStorage.getItem("splitHistory")||"[]");
+  history.unshift(entry);
+  localStorage.setItem("splitHistory",JSON.stringify(history.slice(0,50)));
+}
+
+function renderHistory(){
+  let history=JSON.parse(localStorage.getItem("splitHistory")||"[]");
+  let container=document.getElementById("history");
+  container.innerHTML="";
+  history.forEach((h,i)=>{
+    let div=document.createElement("div");
+    div.className="history-entry";
+    div.innerHTML=`<strong>${h.newDate}</strong> - الفاتورة: ${h.total} ${h.totalCurrency}
+      <button class="history-delete" onclick="deleteHistory(${i})">❌</button>
+      <div>${h.results}</div>`;
+    container.appendChild(div);
+  });
+}
+
+function deleteHistory(index){
+  let history=JSON.parse(localStorage.getItem("splitHistory")||"[]");
+  history.splice(index,1);
+  localStorage.setItem("splitHistory",JSON.stringify(history));
+  renderHistory();
+}
+
+function clearHistory(){
+  if(confirm("هل تريد مسح كل السجل؟")){
+    localStorage.removeItem("splitHistory");
+    renderHistory();
+  }
+}
+
+function toggleHistory(){
+  let h=document.getElementById("history");
+  h.style.display=(h.style.display==="none"||h.style.display==="")?"block":"none";
+}
+
+// ================= Init =================
+addPerson();
+addPerson();
+renderHistory();
+</script>
+</body>
+</html>
